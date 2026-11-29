@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Tajawal", system-ui, -apple-system, sans-serif;
+  --font-serif: "Amiri", Georgia, serif;
+  --color-pinkVibrant: #d81b60;
+  --color-pinkSoft: #fce4ec;
+  --color-pinkRose: #ec4899;
+  --color-mauveDeep: #6b21a8;
+  --color-mauveRich: #8b5cf6;
+  --color-mauveSoft: #f3e8ff;
+  --color-lavenderLight: #faf5ff;
+  --color-goldWarm: #d4af37;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background: linear-gradient(180deg, #fff6f9 0%, #faf5ff 45%, #ffffff 100%);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+.certificate-frame {
+  background: linear-gradient(135deg, #ffffff 0%, #fff9fb 52%, #faf5ff 100%);
+  border: 8px double #d4af37;
+  box-shadow: 0 20px 45px -12px rgba(216, 27, 96, 0.18), inset 0 0 0 4px #a855f7;
+  position: relative;
+}
+
+.certificate-corner {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-color: #d4af37;
+  border-style: solid;
+  pointer-events: none;
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.float-badge {
+  animation: floatSlow 3.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .float-badge {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #printable-certificate-area,
+  #printable-certificate-area * {
+    visibility: visible;
+  }
+
+  #printable-certificate-area {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    margin: 0;
+    padding: 16px;
+    background: #ffffff !important;
+    z-index: 9999;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}
