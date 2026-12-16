@@ -26,7 +26,9 @@ import {
   CLASS_NAMES,
   DEFAULT_BANNER_SRC,
   getContextKey,
+  INITIAL_2_4_ACHIEVERS,
   INITIAL_2_4_STUDENTS,
+  INITIAL_2_5_ACHIEVERS,
   INITIAL_2_5_STUDENTS,
   INITIAL_2_6_ACHIEVERS,
   INITIAL_2_6_STUDENTS,
@@ -92,13 +94,8 @@ export default function App() {
       const saved = localStorage.getItem(STORAGE_KEY_RECORDS);
       if (saved) {
         const parsed = JSON.parse(saved) as AllRecordsMap;
-        if (!parsed["1448_sem1_p1_2-6"]) {
-          parsed["1448_sem1_p1_2-6"] = JSON.parse(
-            JSON.stringify(INITIAL_2_6_STUDENTS)
-          ) as StudentRecord[];
-        }
-        const THREE_CLASSES_MIGRATION_KEY = "braah_migration_three_classes_v2";
-        if (!localStorage.getItem(THREE_CLASSES_MIGRATION_KEY)) {
+        const DEC_2026_RECORDS_MIGRATION = "braah_migration_dec2026_v3";
+        if (!localStorage.getItem(DEC_2026_RECORDS_MIGRATION)) {
           parsed["1448_sem1_p1_2-6"] = JSON.parse(
             JSON.stringify(INITIAL_2_6_STUDENTS)
           ) as StudentRecord[];
@@ -108,19 +105,7 @@ export default function App() {
           parsed["1448_sem1_p1_2-4"] = JSON.parse(
             JSON.stringify(INITIAL_2_4_STUDENTS)
           ) as StudentRecord[];
-          localStorage.setItem(THREE_CLASSES_MIGRATION_KEY, "1");
-          localStorage.setItem("braah_migration_maryam_first_v1", "1");
-        }
-        const RANIM_MIGRATION_KEY = "braah_migration_ranim_s9315957_v1";
-        if (!localStorage.getItem(RANIM_MIGRATION_KEY)) {
-          if (Array.isArray(parsed["1448_sem1_p1_2-6"])) {
-            parsed["1448_sem1_p1_2-6"] = parsed["1448_sem1_p1_2-6"].map((s) =>
-              s.code.toUpperCase() === "S9315957"
-                ? { ...s, name: "رنيم فارس الصاعدي" }
-                : s
-            );
-          }
-          localStorage.setItem(RANIM_MIGRATION_KEY, "1");
+          localStorage.setItem(DEC_2026_RECORDS_MIGRATION, "1");
         }
         return parsed;
       }
@@ -132,30 +117,46 @@ export default function App() {
 
   const [allAchievers, setAllAchievers] = useState<AllAchieversMap>(() => {
     const existing = loadMapFromStorage<AchieverRecord>(STORAGE_KEY_ACHIEVERS);
-    const ACHIEVERS_MIGRATION_KEY = "braah_migration_achievers_sync_v1";
-    if (!localStorage.getItem(ACHIEVERS_MIGRATION_KEY)) {
-      const current = existing["1448_sem1_p1_2-6"] ?? [];
-      if (current.length === 0) {
-        existing["1448_sem1_p1_2-6"] = JSON.parse(
-          JSON.stringify(INITIAL_2_6_ACHIEVERS)
-        ) as AchieverRecord[];
-      } else {
-        existing["1448_sem1_p1_2-6"] = current.map((item) =>
-          item.code.toUpperCase() === "S9315957"
-            ? { ...item, name: "رنيم فارس الصاعدي" }
-            : item
+    const DEC_2026_ACHIEVERS_MIGRATION = "braah_migration_achievers_dec2026_v3";
+    if (!localStorage.getItem(DEC_2026_ACHIEVERS_MIGRATION)) {
+      const mergeClassAchievers = (
+        prevList: AchieverRecord[] = [],
+        freshList: AchieverRecord[]
+      ): AchieverRecord[] => {
+        const seenIds = new Set(freshList.map((item) => item.id));
+        const seenCodes = new Set(
+          freshList.map((item) => item.code.toUpperCase())
         );
-      }
+        const customAdditions = prevList.filter(
+          (item) =>
+            !seenIds.has(item.id) && !seenCodes.has(item.code.toUpperCase())
+        );
+        return [...freshList, ...customAdditions];
+      };
+
+      existing["1448_sem1_p1_2-4"] = mergeClassAchievers(
+        existing["1448_sem1_p1_2-4"],
+        INITIAL_2_4_ACHIEVERS
+      );
+      existing["1448_sem1_p1_2-5"] = mergeClassAchievers(
+        existing["1448_sem1_p1_2-5"],
+        INITIAL_2_5_ACHIEVERS
+      );
+      existing["1448_sem1_p1_2-6"] = mergeClassAchievers(
+        existing["1448_sem1_p1_2-6"],
+        INITIAL_2_6_ACHIEVERS
+      );
+
       try {
-        localStorage.setItem(ACHIEVERS_MIGRATION_KEY, "1");
+        localStorage.setItem(DEC_2026_ACHIEVERS_MIGRATION, "1");
       } catch {
         // ignore
       }
-      return Object.keys(existing).length > 0
-        ? existing
-        : buildInitialAchieversStore();
+      return existing;
     }
-    return existing;
+    return Object.keys(existing).length > 0
+      ? existing
+      : buildInitialAchieversStore();
   });
 
   const [allExhibitions, setAllExhibitions] = useState<AllExhibitionsMap>(() =>
@@ -689,6 +690,7 @@ export default function App() {
   function handleResetAll() {
     const fresh = buildInitialStore();
     setAllRecords(fresh);
+    setAllAchievers(buildInitialAchieversStore());
     showToast("تمت استعادة البيانات الافتراضية المعتمدة بنجاح");
   }
 
@@ -1335,6 +1337,13 @@ export default function App() {
                   );
                   const clsList = allRecords[clsKey] ?? [];
                   const clsCerts = clsList.filter((s) => s.cert).length;
+                  const clsAchievers = allAchievers[clsKey] ?? [];
+                  const badgeText =
+                    activeSection === "achievers"
+                      ? `(${clsAchievers.length} متفوقة)`
+                      : clsList.length > 0
+                      ? `(${clsCerts} شهادة)`
+                      : "(غير محمّل)";
                   return (
                     <button
                       key={cls}
@@ -1347,15 +1356,15 @@ export default function App() {
                       }`}
                     >
                       <span>الصف {CLASS_NAMES[cls]}</span>
-                      {(clsList.length > 0 || teacherUnlocked) && (
+                      {(clsList.length > 0 ||
+                        clsAchievers.length > 0 ||
+                        teacherUnlocked) && (
                         <span
                           className={`text-[11px] tabular-nums ${
                             isActive ? "text-pink-100" : "text-pinkVibrant"
                           }`}
                         >
-                          {clsList.length > 0
-                            ? `(${clsCerts} شهادة)`
-                            : "(غير محمّل)"}
+                          {badgeText}
                         </span>
                       )}
                     </button>
