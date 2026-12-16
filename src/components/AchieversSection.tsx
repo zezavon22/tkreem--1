@@ -40,6 +40,7 @@ import { CertificateTemplateSwitcher } from "./CertificateTemplateSwitcher";
 
 interface AchieversSectionProps {
   achievers: AchieverRecord[];
+  allClassAchievers?: Record<ClassKey, AchieverRecord[]>;
   braahCertStudents: StudentRecord[];
   teacherOpen: boolean;
   canPreviewAllCerts: boolean;
@@ -53,7 +54,7 @@ interface AchieversSectionProps {
   onUpdateAchiever: (id: string, patch: Partial<AchieverRecord>) => void;
   onDeleteAchiever: (id: string) => void;
   onSyncFromBraah: () => void;
-  onOpenCertModal: (payload: CertificatePayload) => void;
+  onOpenCertModal: (payload: CertificatePayload, resolvedClassKey?: ClassKey) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -72,6 +73,7 @@ export function buildAchieverCertificatePayload(
 
 export function AchieversSection({
   achievers,
+  allClassAchievers,
   braahCertStudents,
   teacherOpen,
   canPreviewAllCerts,
@@ -90,7 +92,10 @@ export function AchieversSection({
 }: AchieversSectionProps) {
   const [firstNameQuery, setFirstNameQuery] = useState("");
   const [fatherQuery, setFatherQuery] = useState("");
-  const [searchedId, setSearchedId] = useState<string | null>(null);
+  const [searchedMatch, setSearchedMatch] = useState<{
+    id: string;
+    classKey: ClassKey;
+  } | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [searchNotice, setSearchNotice] = useState<string | null>(null);
 
@@ -103,7 +108,7 @@ export function AchieversSection({
   useEffect(() => {
     setFirstNameQuery("");
     setFatherQuery("");
-    setSearchedId(null);
+    setSearchedMatch(null);
     setNotFound(false);
     setSearchNotice(null);
   }, [year, semester, period, classKey]);
@@ -122,9 +127,23 @@ export function AchieversSection({
     return Math.max(...achievers.map((a) => a.percentage)).toString();
   }, [achievers]);
 
-  const foundAchiever = searchedId
-    ? achievers.find((a) => a.id === searchedId) ?? null
-    : null;
+  const resolvedPool = useMemo(() => {
+    const base: Record<ClassKey, AchieverRecord[]> = {
+      "2-6": allClassAchievers?.["2-6"] ?? (classKey === "2-6" ? achievers : []),
+      "2-5": allClassAchievers?.["2-5"] ?? (classKey === "2-5" ? achievers : []),
+      "2-4": allClassAchievers?.["2-4"] ?? (classKey === "2-4" ? achievers : []),
+    };
+    base[classKey] = achievers;
+    return base;
+  }, [allClassAchievers, achievers, classKey]);
+
+  const foundResult = useMemo(() => {
+    if (!searchedMatch) return null;
+    const list = resolvedPool[searchedMatch.classKey] ?? [];
+    const item = list.find((a) => a.id === searchedMatch.id);
+    if (!item) return null;
+    return { achiever: item, classKey: searchedMatch.classKey };
+  }, [searchedMatch, resolvedPool]);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
@@ -135,7 +154,7 @@ export function AchieversSection({
     if (!raw) return;
 
     if (raw.length < 3) {
-      setSearchedId(null);
+      setSearchedMatch(null);
       setNotFound(false);
       setSearchNotice(
         "يرجى كتابة اسمكِ الأول واسم والدكِ أو العائلة (3 أحرف على الأقل)."
@@ -143,31 +162,45 @@ export function AchieversSection({
       return;
     }
 
-    const exactMatches = achievers.filter((a) =>
-      isExactStudentMatch(a.name, a.code, raw)
+    const searchOrder: ClassKey[] = [
+      classKey,
+      ...(["2-6", "2-5", "2-4"] as ClassKey[]).filter((c) => c !== classKey),
+    ];
+
+    const allTagged: Array<{ item: AchieverRecord; cls: ClassKey }> = [];
+    for (const cls of searchOrder) {
+      for (const item of resolvedPool[cls] ?? []) {
+        allTagged.push({ item, cls });
+      }
+    }
+
+    const exactMatches = allTagged.filter(({ item }) =>
+      isExactStudentMatch(item.name, item.code, raw)
     );
     const matches =
       exactMatches.length > 0
         ? exactMatches
-        : achievers.filter((a) => matchesStudentSearch(a.name, a.code, raw));
+        : allTagged.filter(({ item }) =>
+            matchesStudentSearch(item.name, item.code, raw)
+          );
 
     if (matches.length === 0) {
-      setSearchedId(null);
+      setSearchedMatch(null);
       setSearchNotice(null);
       setNotFound(true);
       return;
     }
 
     if (matches.length > 1) {
-      const firstMatch = matches[0];
+      const firstMatch = matches[0].item;
       const normFirst = firstMatch.name.trim().split(/\s+/).slice(0, 2).join(" ");
       const sameStudent = matches.every(
-        (m) =>
-          m.code.toLowerCase() === firstMatch.code.toLowerCase() ||
-          m.name.trim().split(/\s+/).slice(0, 2).join(" ") === normFirst
+        ({ item }) =>
+          item.code.toLowerCase() === firstMatch.code.toLowerCase() ||
+          item.name.trim().split(/\s+/).slice(0, 2).join(" ") === normFirst
       );
       if (!sameStudent) {
-        setSearchedId(null);
+        setSearchedMatch(null);
         setNotFound(false);
         setSearchNotice(
           "توجد أكثر من طالبة مطابقة؛ أضيفي اسم والدكِ أو العائلة في الخانة الثانية لتظهر نتيجتكِ مباشرة."
@@ -176,10 +209,10 @@ export function AchieversSection({
       }
     }
 
-    const match = matches[0];
+    const chosen = matches[0];
     setNotFound(false);
     setSearchNotice(null);
-    setSearchedId(match.id);
+    setSearchedMatch({ id: chosen.item.id, classKey: chosen.cls });
     confetti({
       particleCount: 95,
       spread: 75,
@@ -536,7 +569,8 @@ export function AchieversSection({
                     type="button"
                     onClick={() =>
                       onOpenCertModal(
-                        buildAchieverCertificatePayload(item, certTemplate)
+                        buildAchieverCertificatePayload(item, certTemplate),
+                        classKey
                       )
                     }
                     className="min-h-[42px] w-full bg-gradient-to-l from-pinkVibrant to-mauveDeep hover:opacity-95 text-white font-extrabold py-2.5 px-4 rounded-xl text-xs md:text-sm transition inline-flex items-center justify-center gap-2 shadow-sm whitespace-nowrap"
@@ -620,12 +654,13 @@ export function AchieversSection({
 
         {notFound && (
           <div className="max-w-xl mx-auto bg-pink-50 border border-pink-200 rounded-2xl p-5 text-center text-sm font-bold text-pinkVibrant">
-            لم يتم العثور على الطالبة ضمن قائمة المتفوقات في ({className} ·{" "}
-            {PERIOD_LABELS[period]}).
+            لم يتم العثور على الطالبة ضمن قائمة المتفوقات في الفصول الثلاثة ({PERIOD_LABELS[period]}).
           </div>
         )}
 
-        {foundAchiever && (() => {
+        {foundResult && (() => {
+          const { achiever: foundAchiever, classKey: resolvedClass } = foundResult;
+          const resolvedClassName = CLASS_NAMES[resolvedClass];
           const achieverPayload = buildAchieverCertificatePayload(
             foundAchiever,
             certTemplate
@@ -642,7 +677,11 @@ export function AchieversSection({
                       تهانينا يا {foundAchiever.name}!
                     </h3>
                     <p className="text-xs md:text-sm text-slate-700">
-                      تم تكريمكِ ضمن متفوقات {className} في مسار {foundAchiever.track}.
+                      تم تكريمكِ ضمن متفوقات الصف{" "}
+                      <span className="font-extrabold text-pinkVibrant">
+                        {resolvedClassName}
+                      </span>{" "}
+                      في مسار {foundAchiever.track}.
                     </p>
                   </div>
                 </div>
@@ -655,7 +694,7 @@ export function AchieversSection({
                         year,
                         semester,
                         period,
-                        classKey
+                        resolvedClass
                       )
                     }
                     className="min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-4 py-2.5 rounded-xl text-sm shadow-sm inline-flex items-center gap-2 whitespace-nowrap"
@@ -665,7 +704,7 @@ export function AchieversSection({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onOpenCertModal(achieverPayload)}
+                    onClick={() => onOpenCertModal(achieverPayload, resolvedClass)}
                     className="min-h-[42px] bg-gradient-to-l from-pinkVibrant to-mauveDeep text-white font-extrabold px-5 py-2.5 rounded-xl text-sm shadow-sm inline-flex items-center gap-2 whitespace-nowrap"
                   >
                     <Printer className="w-4 h-4" />
@@ -679,7 +718,7 @@ export function AchieversSection({
                 year={year}
                 semester={semester}
                 period={period}
-                classKey={classKey}
+                classKey={resolvedClass}
               />
             </div>
           );
